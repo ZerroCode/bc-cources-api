@@ -1,0 +1,35 @@
+[
+  {
+    "id": "acct-2001",
+    "subject": "ACCT",
+    "catalog_number": "2001",
+    "title": "Principles of Accounting I (Financial)",
+    "credits": 3,
+    "catalog_edition": "2024–2025 undergraduate",
+    "sections": [
+      {
+        "term": "Fall 2024",
+        "class_number": "46916",
+        "section": "MW2B",
+        "mode": "online synchronous",
+        "meetings": [
+          {
+            "days": [
+              "Mon",
+              "Wed"
+            ],
+            "start": "14:15",
+            "end": "15:30"
+          }
+        ]
+      },
+      {
+        "term": "Fall 2024",
+        "class_number": "7325",
+        "section": "NETC",
+        "mode": "online asynchronous",
+        "meetings": []
+      }
+    ]
+  }
+]
