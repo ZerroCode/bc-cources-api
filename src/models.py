@@ -1,4 +1,17 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+
+class ScheduleSection(BaseModel):
+    """One section as reported by CUNY Global Class Search."""
+
+    term: str
+    subject: str
+    catalog_number: str
+    title: str
+    class_number: str = Field(pattern=r"^\d+$")
+    section: str = Field(min_length=1)
+    days_and_times: list[str]
+    mode: str
 
 
 class Meeting(BaseModel):
