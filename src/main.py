@@ -3,12 +3,12 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from pydantic import TypeAdapter
 
-from .models import Course
+from .models import Course, ScheduleSection
+from .storage import read_sections
 
 app = FastAPI(
-    title="Brooklyn College Course API",
-    description="Look up catalog courses and their scheduled sections. "
-    "The starter dataset covers ACCT 2001 in Fall 2024.",
+    title="CUNY Course Schedule API",
+    description="Query imported class schedules across CUNY institutions.",
 )
 
 snapshot = Path(__file__).with_name("data") / "courses.json"
@@ -28,3 +28,10 @@ def get_course(course_id: str) -> Course:
         if course.id == course_id:
             return course
     raise HTTPException(status_code=404, detail="Course not found")
+
+
+@app.get("/v1/sections")
+def list_sections(
+    institution: str | None = None, term: str | None = None, subject: str | None = None,
+) -> list[ScheduleSection]:
+    return read_sections(institution, term, subject)

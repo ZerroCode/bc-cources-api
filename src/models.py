@@ -4,6 +4,9 @@ from pydantic import BaseModel, Field
 class ScheduleSection(BaseModel):
     """One section as reported by CUNY Global Class Search."""
 
+    institution: str
+    institution_name: str
+    career: str
     term: str
     subject: str
     catalog_number: str
