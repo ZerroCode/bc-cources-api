@@ -1,15 +1,17 @@
 import io
 import os
 import sys
+from argparse import Namespace
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from bs4 import BeautifulSoup
 from fastapi.testclient import TestClient
 
 from src.main import app
-from src.schedule_lookup import main as lookup
+from src.schedule_lookup import main as lookup, run
 from src.storage import database
 
 
@@ -26,7 +28,7 @@ class StoredSectionTests(unittest.TestCase):
 
     def import_college(self, code, name, html):
         args = ["lookup", "--institution", code, "--term", self.term, "--subject", "PHIL", "--save"]
-        with patch("src.schedule_lookup.get_results", return_value=(name, html)), patch.object(sys, "argv", args):
+        with patch("src.schedule_lookup.get_results", return_value=(code, name, "Philosophy", html)), patch.object(sys, "argv", args):
             with patch("sys.stdout", new_callable=io.StringIO), patch("sys.stderr", new_callable=io.StringIO):
                 lookup()
 
@@ -52,3 +54,33 @@ class StoredSectionTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.import_college("QNS01", "Queens College", brooklyn)
         self.assertEqual(self.sections(), rows)
+
+    def test_batch_keeps_failures_and_publishes_verified_empty_coverage(self):
+        name = "Brooklyn College"
+        code = "BKL01"
+        fixture = (Path(__file__).parent / "fixtures/bkl01_phil.html").read_text()
+        self.import_college(code, name, fixture)
+        form = BeautifulSoup("""
+          <select name="subject_name"><option value="PHIL">Philosophy</option>
+          <option value="ART">Art</option><option value="MATH">Mathematics</option></select>
+          <select name="courseCareer"><option value="UGRD">Undergraduate</option></select>
+        """, "html.parser")
+        empty = f"""
+          <div class="display-error">The search returns no results that match the criteria specified.</div>
+          <div class="shadowbox"><p>{name} | {self.term}</p></div>
+          <select name="subject_name"><option value="ART" selected>Art</option></select>
+          <select name="courseCareer"><option selected>Undergraduate</option></select>
+        """
+        args = Namespace(institution=name, term=self.term, career="Undergraduate", discover=False, subject=None)
+        responses = [(code, name, "Philosophy", "<title>Session expired</title>"),
+                     (code, name, "Art", empty),
+                     (code, name, "Mathematics", fixture.replace("PHIL", "MATH"))]
+        with patch("src.schedule_lookup.subject_form", return_value=(code, name, "", form)), \
+             patch("src.schedule_lookup.get_results", side_effect=responses), patch("src.schedule_lookup.time.sleep"):
+            report = run(None, args)
+        self.assertEqual([r["status"] for r in report["results"]], ["failed", "empty", "imported"])
+        rows = self.client.get("/v1/coverage", params={"institution": "bkl01", "term": self.term,
+                                                      "career": "Undergraduate"}).json()
+        self.assertEqual({r["subject"]: r["section_count"] for r in rows}, {"ART": 0, "MATH": 2, "PHIL": 2})
+        self.assertTrue(all(r["imported_at"].endswith("Z") for r in rows))
+        self.assertEqual(self.client.get("/v1/coverage", params={"subject": "BIO"}).json(), [])

@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from pydantic import BaseModel, Field
 
 
@@ -39,3 +41,12 @@ class Course(BaseModel):
     credits: float
     catalog_edition: str
     sections: list[Section]
+
+
+class ImportCoverage(BaseModel):
+    institution: str
+    term: str
+    subject: str
+    career: str
+    section_count: int
+    imported_at: datetime

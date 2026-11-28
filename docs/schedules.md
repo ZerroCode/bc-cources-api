@@ -30,3 +30,23 @@ The existing `/v1/courses` and `/v1/courses/{course_id}` routes serve the archiv
 ## Refresh a schedule
 
 Each successful import replaces the schedule for its institution, term, subject, and career in one transaction. A failed lookup or malformed result leaves the previously stored schedule available.
+
+## Discover choices and import a full schedule
+
+List institution codes and names alongside the available terms. Then pass a college’s name or code and the displayed term label to discover its subject codes and career labels.
+
+```sh
+python -m src.schedule_lookup --discover
+python -m src.schedule_lookup --discover --institution "Brooklyn College" --term "2026 Fall Term"
+python -m src.schedule_lookup --all-subjects --institution "Brooklyn College" --term "2026 Fall Term" --career Undergraduate
+```
+
+The batch command saves each subject separately and waits one second before each subject lookup. Its JSON report lists every discovered subject as `imported`, `empty`, or `failed`. A verified empty result replaces that subject’s previous sections with an empty schedule. A failed subject retains its last successful snapshot and the batch continues. The command exits with status 1 if any subject failed. To retry just that subject, use `--subject CODE --save` with the same college, term, and career.
+
+## Check coverage
+
+```sh
+curl 'http://127.0.0.1:8000/v1/coverage?institution=BKL01&term=2026%20Fall%20Term&career=Undergraduate'
+```
+
+Each row identifies a successfully imported institution, term, subject, and career, with its section count and last successful import time (`imported_at`). All four filters are optional. A count of zero means the latest successful search returned no sections. An absent row means that combination has never been successfully imported.

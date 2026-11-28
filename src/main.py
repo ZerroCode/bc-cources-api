@@ -3,8 +3,8 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from pydantic import TypeAdapter
 
-from .models import Course, ScheduleSection
-from .storage import read_sections
+from .models import Course, ImportCoverage, ScheduleSection
+from .storage import read_coverage, read_sections
 
 app = FastAPI(
     title="CUNY Course Schedule API",
@@ -35,3 +35,11 @@ def list_sections(
     institution: str | None = None, term: str | None = None, subject: str | None = None,
 ) -> list[ScheduleSection]:
     return read_sections(institution, term, subject)
+
+
+@app.get("/v1/coverage")
+def list_coverage(
+    institution: str | None = None, term: str | None = None,
+    subject: str | None = None, career: str | None = None,
+) -> list[ImportCoverage]:
+    return read_coverage(institution, term, subject, career)

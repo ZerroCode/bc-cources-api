@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 
-from sqlalchemy import JSON, Column, DateTime, MetaData, String, Table, create_engine, select
+from sqlalchemy import JSON, Column, DateTime, MetaData, String, Table, create_engine, func, select
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
@@ -45,13 +45,34 @@ def save_snapshot(institution: str, term: str, subject: str, career: str, sectio
         ))
 
 
-def read_sections(institution: str | None, term: str | None, subject: str | None):
-    query = select(snapshots.c.sections).order_by(*snapshots.primary_key)
+def filter_snapshots(query, institution, term, subject):
     if institution is not None:
         query = query.where(snapshots.c.institution == institution.strip().upper())
     if term is not None:
         query = query.where(snapshots.c.term == term)
     if subject is not None:
         query = query.where(snapshots.c.subject == subject.strip().upper())
+    return query.order_by(*snapshots.primary_key)
+
+
+def read_sections(institution: str | None, term: str | None, subject: str | None):
+    query = filter_snapshots(select(snapshots.c.sections), institution, term, subject)
     with database().connect() as connection:
         return [row for snapshot in connection.scalars(query) for row in snapshot]
+
+
+
+def read_coverage(institution, term, subject, career):
+    # Both supported databases implement json_array_length on JSON columns.
+    fields = select(*snapshots.primary_key, snapshots.c.imported_at,
+                    func.json_array_length(snapshots.c.sections).label("section_count"))
+    query = filter_snapshots(fields, institution, term, subject)
+    if career is not None:
+        query = query.where(snapshots.c.career == career)
+    with database().connect() as connection:
+        rows = [dict(row) for row in connection.execute(query).mappings()]
+    for row in rows:
+        # SQLite drops timezone information on storage. Imports are written in UTC.
+        if row["imported_at"].tzinfo is None:
+            row["imported_at"] = row["imported_at"].replace(tzinfo=timezone.utc)
+    return rows

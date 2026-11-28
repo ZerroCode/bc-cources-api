@@ -25,3 +25,7 @@ Browse imported sections at [GET /v1/sections](http://127.0.0.1:8000/v1/sections
 
 - [Import and query schedules](docs/schedules.md) covers college selection, repeat imports, and API filters.
 - [Database setup and testing](docs/development.md) covers SQLite, PostgreSQL, and the test suite.
+
+## License
+
+This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
