@@ -17,6 +17,7 @@ class ScheduleSection(BaseModel):
     section: str = Field(min_length=1)
     days_and_times: list[str]
     mode: str
+    status: str | None = None
 
 
 class Meeting(BaseModel):

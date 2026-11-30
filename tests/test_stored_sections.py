@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from src.main import app
 from src.schedule_lookup import main as lookup, run
-from src.storage import database
+from src.storage import database, snapshots
 
 
 class StoredSectionTests(unittest.TestCase):
@@ -54,6 +54,28 @@ class StoredSectionTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.import_college("QNS01", "Queens College", brooklyn)
         self.assertEqual(self.sections(), rows)
+
+    def test_enrollment_filters_and_legacy_snapshot(self):
+        fixture = (Path(__file__).parent / "fixtures/qns01_phil.html").read_text()
+        marker = '<td data-label="DaysAndTimes">'
+        html = fixture.replace(marker, '<td data-label="Status"><img alt="Open"></td>' + marker, 1)
+        position = html.rindex(marker)
+        html = html[:position] + '<td data-label="Status"><img alt="Closed"></td>' + html[position:]
+        self.import_college("QNS01", "Queens College", html)
+        filters = dict(mode="online asynchronous", status="open", career="undergraduate")
+        self.assertEqual([r["class_number"] for r in self.sections(**filters)], ["28511"])
+        self.assertEqual(self.sections(**{**filters, "mode": "In Person"}), [])
+        self.assertEqual(self.sections(**{**filters, "career": "Graduate"}), [])
+        self.assertEqual(self.sections(status="closed")[0]["class_number"], "29145")
+
+        # Snapshots created before enrollment collection have no status key.
+        legacy = self.sections()
+        for row in legacy:
+            del row["status"]
+        with database().begin() as connection:
+            connection.execute(snapshots.update().values(sections=legacy))
+        self.assertEqual([r["status"] for r in self.sections()], [None, None])
+        self.assertEqual(self.sections(**filters), [])
 
     def test_batch_keeps_failures_and_publishes_verified_empty_coverage(self):
         name = "Brooklyn College"

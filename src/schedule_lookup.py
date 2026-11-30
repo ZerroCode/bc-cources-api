@@ -135,6 +135,10 @@ def parse_sections(html: str, term: str, subject: str, institution: str, name: s
                 mode = cells["Instruction Mode"].get_text(" ", strip=True)
             except KeyError as exc:
                 raise ValueError(f"Missing schedule column: {exc}") from exc
+            status_icon = row.select_one('td[data-label="Status"] img')
+            status = None
+            if status_icon:
+                status = (status_icon.get("aria-label") or status_icon.get("alt") or "").strip() or None
             sections.append(ScheduleSection(
                 institution=institution,
                 institution_name=name,
@@ -147,6 +151,7 @@ def parse_sections(html: str, term: str, subject: str, institution: str, name: s
                 section=section,
                 days_and_times=meetings,
                 mode=mode,
+                status=status,
             ))
     if len(sections) != int(count[1]) or len({s.class_number for s in sections}) != len(sections):
         raise ValueError(f"Incomplete or duplicate results: expected {count[1]} sections, read {len(sections)}")

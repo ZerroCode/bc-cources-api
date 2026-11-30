@@ -50,3 +50,13 @@ curl 'http://127.0.0.1:8000/v1/coverage?institution=BKL01&term=2026%20Fall%20Ter
 ```
 
 Each row identifies a successfully imported institution, term, subject, and career, with its section count and last successful import time (`imported_at`). All four filters are optional. A count of zero means the latest successful search returned no sections. An absent row means that combination has never been successfully imported.
+
+## Find open sections by instructional mode
+
+Combine the optional `status`, `mode`, and `career` filters with any institution, term, or subject filters. These three filters match whole labels and ignore case.
+
+```sh
+curl 'http://127.0.0.1:8000/v1/sections?status=open&mode=Online%20Asynchronous&career=Undergraduate'
+```
+
+A section’s `status` is the CUNY enrollment label at import time. It is `null` when the source supplied no label or the snapshot predates status collection. A status filter excludes those unknowns. Check the matching institution, term, subject, and career in `/v1/coverage` for the last successful import time.
