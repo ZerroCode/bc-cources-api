@@ -60,3 +60,12 @@ curl 'http://127.0.0.1:8000/v1/sections?status=open&mode=Online%20Asynchronous&c
 ```
 
 A section’s `status` is the CUNY enrollment label at import time. It is `null` when the source supplied no label or the snapshot predates status collection. A status filter excludes those unknowns. Check the matching institution, term, subject, and career in `/v1/coverage` for the last successful import time.
+
+## Search by title or catalog number
+
+Use `q` to match part of a course title across imported colleges. Matching ignores case. Use `catalog_number` for an exact string match, including leading zeros and suffixes. Both filters combine with the other section filters.
+
+```sh
+curl 'http://127.0.0.1:8000/v1/sections?q=philosophy&term=2026%20Fall%20Term'
+curl 'http://127.0.0.1:8000/v1/sections?institution=QNS01&subject=PHIL&catalog_number=101&status=open'
+```

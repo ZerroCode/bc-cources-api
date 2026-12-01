@@ -34,8 +34,12 @@ def get_course(course_id: str) -> Course:
 def list_sections(
     institution: str | None = None, term: str | None = None, subject: str | None = None,
     status: str | None = None, mode: str | None = None, career: str | None = None,
+    q: str | None = None, catalog_number: str | None = None,
 ) -> list[ScheduleSection]:
-    return read_sections(institution, term, subject, status=status, mode=mode, career=career)
+    return read_sections(
+        institution, term, subject, status=status, mode=mode, career=career,
+        q=q, catalog_number=catalog_number,
+    )
 
 
 @app.get("/v1/coverage")

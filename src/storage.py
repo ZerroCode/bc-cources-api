@@ -56,16 +56,20 @@ def filter_snapshots(query, institution, term, subject):
 
 
 def read_sections(institution: str | None, term: str | None, subject: str | None, *,
-                  status: str | None = None, mode: str | None = None, career: str | None = None):
+                  status: str | None = None, mode: str | None = None, career: str | None = None,
+                  q: str | None = None, catalog_number: str | None = None):
     query = filter_snapshots(select(snapshots.c.sections), institution, term, subject)
     if career is not None:
         query = query.where(func.lower(snapshots.c.career) == career.strip().lower())
+    title_query = q.strip().casefold() if q else ""
     filters = {key: value.strip().casefold() for key, value in (("status", status), ("mode", mode))
                if value is not None}
     with database().connect() as connection:
         return [
             row for snapshot in connection.scalars(query) for row in snapshot
-            if all(isinstance(row.get(key), str) and row[key].casefold() == value
+            if (catalog_number is None or row["catalog_number"] == catalog_number)
+            and (not title_query or title_query in row["title"].casefold())
+            and all(isinstance(row.get(key), str) and row[key].casefold() == value
                    for key, value in filters.items())
         ]
 

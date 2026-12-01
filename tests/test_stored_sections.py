@@ -77,6 +77,24 @@ class StoredSectionTests(unittest.TestCase):
         self.assertEqual([r["status"] for r in self.sections()], [None, None])
         self.assertEqual(self.sections(**filters), [])
 
+    def test_title_and_exact_catalog_number(self):
+        fixture = (Path(__file__).parent / "fixtures/qns01_phil.html").read_text()
+        open_row = fixture.replace("</tr>", '<td data-label="Status"><img alt="Open"></td></tr>', 1)
+        self.import_college("QNS01", "Queens College", open_row)
+        for number in ("1010", "0101W"):
+            other = fixture.replace("101", number)
+            self.import_college("TEST" + number, "Test College", other.replace("Queens College", "Test College"))
+
+        self.assertEqual(len(self.sections(q="tRoDuCtIoN")), 6)
+        self.assertEqual(len(self.sections(q="philosophy", institution="QNS01")), 2)
+        self.assertEqual(self.sections(q="astronomy"), [])
+        exact = self.sections(catalog_number="101")
+        self.assertEqual([r["institution"] for r in exact], ["QNS01", "QNS01"])
+        self.assertEqual(len(self.sections(catalog_number="0101W")), 2)
+        self.assertEqual(self.sections(catalog_number="101W"), [])
+        matches = self.sections(subject="PHIL", q="INTRO", catalog_number="101", status="open")
+        self.assertEqual([r["class_number"] for r in matches], ["28511"])
+
     def test_batch_keeps_failures_and_publishes_verified_empty_coverage(self):
         name = "Brooklyn College"
         code = "BKL01"
