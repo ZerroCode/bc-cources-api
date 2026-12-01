@@ -4,6 +4,7 @@ import argparse
 import json
 import re
 import time
+from datetime import datetime, timezone
 from urllib.parse import urljoin
 
 import httpx
@@ -11,6 +12,7 @@ from bs4 import BeautifulSoup
 from sqlalchemy.exc import SQLAlchemyError
 
 from .models import ScheduleSection
+from .refresh_lock import refresh_lock
 from .storage import save_snapshot
 
 SEARCH = "https://globalsearch.cuny.edu/CFGlobalSearchTool/search.jsp"
@@ -185,16 +187,48 @@ def run(client, args):
         return {**report, "subjects": subjects, "careers": careers}
 
     select_option(form, "courseCareer", label=args.career)
+    report["career"] = args.career
+    with refresh_lock(code, args.term) as acquired:
+        if not acquired:
+            return {**report, "status": "skipped_overlap", "results": []}
+        results = import_subjects(client, subjects, code, args.term, args.career)
+    return {**report, "results": results}
+
+
+def import_subjects(client, subjects, code, term, career):
     results = []
     for subject in subjects:
         time.sleep(1)
         try:
-            rows = lookup(client, args.term, subject, code, args.career, save=True)
+            rows = lookup(client, term, subject, code, career, save=True)
             results.append({"subject": subject, "status": "imported" if rows else "empty",
                             "section_count": len(rows)})
         except (httpx.HTTPError, ValueError, SQLAlchemyError) as exc:
             results.append({"subject": subject, "status": "failed", "error": str(exc)})
-    return {**report, "career": args.career, "results": results}
+    return results
+
+
+def refresh(client, args):
+    started = datetime.now(timezone.utc)
+    try:
+        report = run(client, args)
+    except (httpx.HTTPError, ValueError, SQLAlchemyError) as exc:
+        report = {"institution": args.institution, "term": args.term, "career": args.career,
+                  "status": "failed", "error": str(exc), "results": []}
+
+    counts = {"imported": 0, "empty": 0, "failed": 0}
+    for result in report["results"]:
+        counts[result["status"]] += 1
+    if "status" not in report:
+        if counts["failed"] == 0:
+            report["status"] = "success"
+        elif counts["imported"] or counts["empty"]:
+            report["status"] = "partial_failure"
+        else:
+            report["status"] = "failed"
+    report.update(started_at=started.isoformat(), finished_at=datetime.now(timezone.utc).isoformat(),
+                  subject_counts=counts)
+    return report
 
 
 def main():
@@ -206,7 +240,7 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--subject", help="Subject code, e.g. PHIL")
     mode.add_argument("--discover", action="store_true", help="List institutions and terms, or subjects and careers with --term")
-    mode.add_argument("--all-subjects", action="store_true", help="Import all subjects for one institution, term and career")
+    mode.add_argument("--all-subjects", "--refresh", action="store_true", help="Import all subjects for one institution, term and career")
     args = parser.parse_args()
     if not args.discover and not args.term:
         parser.error("--term is required for schedule lookups")
@@ -214,11 +248,11 @@ def main():
         parser.error("--discover does not accept --save")
     try:
         with httpx.Client(follow_redirects=True, timeout=45) as client:
-            output = run(client, args)
+            output = refresh(client, args) if args.all_subjects else run(client, args)
     except (httpx.HTTPError, ValueError, SQLAlchemyError) as exc:
         parser.exit(1, f"Schedule lookup failed: {exc}\n")
-    print(json.dumps(output, ensure_ascii=False, indent=2))
-    if args.all_subjects and any(row["status"] == "failed" for row in output["results"]):
+    print(json.dumps(output, ensure_ascii=False, indent=None if args.all_subjects else 2))
+    if args.all_subjects and output["status"] in {"failed", "partial_failure"}:
         parser.exit(1)
 
 

@@ -11,7 +11,8 @@ from bs4 import BeautifulSoup
 from fastapi.testclient import TestClient
 
 from src.main import app
-from src.schedule_lookup import main as lookup, run
+from src.refresh_lock import refresh_lock
+from src.schedule_lookup import main as lookup, refresh
 from src.storage import database, snapshots
 
 
@@ -100,6 +101,8 @@ class StoredSectionTests(unittest.TestCase):
         code = "BKL01"
         fixture = (Path(__file__).parent / "fixtures/bkl01_phil.html").read_text()
         self.import_college(code, name, fixture)
+        previous_phil = self.client.get("/v1/coverage", params={"subject": "PHIL"}).json()
+        previous_sections = self.sections(subject="PHIL")
         form = BeautifulSoup("""
           <select name="subject_name"><option value="PHIL">Philosophy</option>
           <option value="ART">Art</option><option value="MATH">Mathematics</option></select>
@@ -117,10 +120,40 @@ class StoredSectionTests(unittest.TestCase):
                      (code, name, "Mathematics", fixture.replace("PHIL", "MATH"))]
         with patch("src.schedule_lookup.subject_form", return_value=(code, name, "", form)), \
              patch("src.schedule_lookup.get_results", side_effect=responses), patch("src.schedule_lookup.time.sleep"):
-            report = run(None, args)
+            report = refresh(None, args)
         self.assertEqual([r["status"] for r in report["results"]], ["failed", "empty", "imported"])
+        self.assertEqual(report["status"], "partial_failure")
+        self.assertEqual(report["subject_counts"], {"imported": 1, "empty": 1, "failed": 1})
+        self.assertEqual(self.sections(subject="PHIL"), previous_sections)
+        self.assertEqual(self.client.get("/v1/coverage", params={"subject": "PHIL"}).json(), previous_phil)
         rows = self.client.get("/v1/coverage", params={"institution": "bkl01", "term": self.term,
                                                       "career": "Undergraduate"}).json()
         self.assertEqual({r["subject"]: r["section_count"] for r in rows}, {"ART": 0, "MATH": 2, "PHIL": 2})
         self.assertTrue(all(r["imported_at"].endswith("Z") for r in rows))
         self.assertEqual(self.client.get("/v1/coverage", params={"subject": "BIO"}).json(), [])
+
+    def test_overlapping_refresh_skips_then_releases(self):
+        form = BeautifulSoup("""
+          <select name="subject_name"><option value="ART">Art</option></select>
+          <select name="courseCareer"><option value="UGRD">Undergraduate</option></select>
+        """, "html.parser")
+        args = Namespace(institution="Brooklyn College", term=self.term, career="Undergraduate",
+                         discover=False, subject=None)
+        with patch("src.schedule_lookup.subject_form", return_value=("BKL01", args.institution, "", form)), \
+             patch("src.schedule_lookup.import_subjects", return_value=[]) as importer:
+            with refresh_lock("BKL01", self.term) as acquired:
+                self.assertTrue(acquired)
+                self.assertEqual(refresh(None, args)["status"], "skipped_overlap")
+                importer.assert_not_called()
+            self.assertEqual(refresh(None, args)["status"], "success")
+            importer.assert_called_once()
+
+    def test_discovery_failure_is_reported(self):
+        args = Namespace(institution="MHC01", term=self.term, career="Undergraduate",
+                         discover=False, subject=None)
+        with patch("src.schedule_lookup.subject_form", side_effect=ValueError("Unavailable term")):
+            report = refresh(None, args)
+        self.assertEqual(report["status"], "failed")
+        self.assertEqual(report["subject_counts"], {"imported": 0, "empty": 0, "failed": 0})
+        self.assertEqual(report["error"], "Unavailable term")
+        self.assertLessEqual(report["started_at"], report["finished_at"])
