@@ -212,7 +212,7 @@ def refresh(client, args):
     started = datetime.now(timezone.utc)
     try:
         report = run(client, args)
-    except (httpx.HTTPError, ValueError, SQLAlchemyError) as exc:
+    except (httpx.HTTPError, ValueError, SQLAlchemyError, OSError) as exc:
         report = {"institution": args.institution, "term": args.term, "career": args.career,
                   "status": "failed", "error": str(exc), "results": []}
 
@@ -231,29 +231,51 @@ def refresh(client, args):
     return report
 
 
+def refresh_cycle(client, args):
+    selections = [(args.institution, args.term, args.career), *args.also_refresh]
+    exit_code = 0
+    for institution, term, career in selections:
+        selection = argparse.Namespace(institution=institution, term=term, career=career,
+                                      subject=None, discover=False)
+        report = refresh(client, selection)
+        print(json.dumps(report, ensure_ascii=False), flush=True)
+        if report["status"] in {"failed", "partial_failure"}:
+            exit_code = 1
+    return exit_code
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--institution", default="BKL01", help="CUNY institution code or full name")
     parser.add_argument("--career", default="Undergraduate", help="Displayed academic career")
     parser.add_argument("--save", action="store_true", help="Publish a single subject lookup")
     parser.add_argument("--term", help='Displayed term label, e.g. "2026 Fall Term"')
+    parser.add_argument("--also-refresh", action="append", nargs=3, default=[],
+                        metavar=("INSTITUTION", "TERM", "CAREER"),
+                        help="Refresh this additional selection after the primary one (repeatable)")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--subject", help="Subject code, e.g. PHIL")
     mode.add_argument("--discover", action="store_true", help="List institutions and terms, or subjects and careers with --term")
-    mode.add_argument("--all-subjects", "--refresh", action="store_true", help="Import all subjects for one institution, term and career")
+    mode.add_argument("--all-subjects", "--refresh", action="store_true",
+                      help="Import all subjects for each selected institution, term and career")
     args = parser.parse_args()
     if not args.discover and not args.term:
         parser.error("--term is required for schedule lookups")
     if args.discover and args.save:
         parser.error("--discover does not accept --save")
+    if args.also_refresh and not args.all_subjects:
+        parser.error("--also-refresh requires --refresh or --all-subjects")
     try:
         with httpx.Client(follow_redirects=True, timeout=45) as client:
-            output = refresh(client, args) if args.all_subjects else run(client, args)
+            if args.all_subjects:
+                exit_code = refresh_cycle(client, args)
+                if exit_code:
+                    parser.exit(exit_code)
+                return
+            output = run(client, args)
     except (httpx.HTTPError, ValueError, SQLAlchemyError) as exc:
         parser.exit(1, f"Schedule lookup failed: {exc}\n")
-    print(json.dumps(output, ensure_ascii=False, indent=None if args.all_subjects else 2))
-    if args.all_subjects and output["status"] in {"failed", "partial_failure"}:
-        parser.exit(1)
+    print(json.dumps(output, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

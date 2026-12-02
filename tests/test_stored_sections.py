@@ -1,7 +1,12 @@
 import io
+import json
 import os
+import plistlib
+import subprocess
 import sys
 from argparse import Namespace
+from contextlib import redirect_stdout
+from datetime import datetime, timezone
 import tempfile
 import unittest
 from pathlib import Path
@@ -147,6 +152,78 @@ class StoredSectionTests(unittest.TestCase):
                 importer.assert_not_called()
             self.assertEqual(refresh(None, args)["status"], "success")
             importer.assert_called_once()
+
+    def test_scheduled_cycle_refreshes_two_colleges_and_continues_after_failure(self):
+        # Run the exact arguments launchd would pass, against local schedule results.
+        root = Path(__file__).resolve().parents[1]
+        other_term = "2027 Spring Term"
+        generated = subprocess.check_output([
+            sys.executable, str(root / "scripts/refresh_launch_agent.py"),
+            "--institution", "BKL01", "--term", self.term,
+            "--also-refresh", "MHC01", other_term, "Graduate",
+        ])
+        command = plistlib.loads(generated)["ProgramArguments"]
+        self.assertEqual(command[:3], [sys.executable, "-m", "src.schedule_lookup"])
+        brooklyn = (root / "tests/fixtures/bkl01_phil.html").read_text()
+        macaulay = brooklyn.replace("Brooklyn College", "Macaulay Honors College").replace(
+            self.term, other_term).replace("PHIL", "MAHC")
+        colleges = {
+            "BKL01": ("Brooklyn College", "PHIL", "Undergraduate"),
+            "MHC01": ("Macaulay Honors College", "MAHC", "Graduate"),
+        }
+        pages = {"BKL01": brooklyn, "MHC01": macaulay}
+
+        def discover(client, term, institution):
+            name, subject, career = colleges[institution]
+            form = BeautifulSoup(f"""
+                <select name="subject_name"><option value="{subject}">{subject}</option></select>
+                <select name="courseCareer"><option value="career">{career}</option></select>
+            """, "html.parser")
+            return institution, name, "", form
+
+        def results(client, term, subject, institution, career):
+            return institution, colleges[institution][0], subject, pages[institution]
+
+        def cycle():
+            with redirect_stdout(io.StringIO()) as output:
+                exit_code = 0
+                try:
+                    lookup()
+                except SystemExit as exc:
+                    exit_code = exc.code
+            reports = [json.loads(line) for line in output.getvalue().splitlines()]
+            self.assertEqual([(r["institution"], r["term"], r["career"]) for r in reports],
+                             [("BKL01", self.term, "Undergraduate"), ("MHC01", other_term, "Graduate")])
+            return exit_code, [r["status"] for r in reports]
+
+        def coverage():
+            rows = self.client.get("/v1/coverage").json()
+            return {row["institution"]: row["imported_at"] for row in rows}
+
+        self.enterContext(patch.object(sys, "argv", command[2:]))
+        self.enterContext(patch("src.schedule_lookup.subject_form", side_effect=discover))
+        self.enterContext(patch("src.schedule_lookup.get_results", side_effect=results))
+        self.enterContext(patch("src.schedule_lookup.time.sleep"))
+        clock = self.enterContext(patch("src.storage.datetime", wraps=datetime))
+        clock.now.return_value = datetime(2026, 11, 28, tzinfo=timezone.utc)
+        self.assertEqual(cycle(), (0, ["success", "success"]))
+        first = coverage()
+
+        clock.now.return_value = datetime(2026, 11, 29, tzinfo=timezone.utc)
+        self.assertEqual(cycle(), (0, ["success", "success"]))
+        second = coverage()
+        for institution in colleges:
+            self.assertGreater(second[institution], first[institution])
+        saved_sections = self.sections(institution="BKL01")
+        self.assertEqual(len(saved_sections), 2)
+
+        pages["BKL01"] = "<title>Session expired</title>"
+        clock.now.return_value = datetime(2026, 11, 30, tzinfo=timezone.utc)
+        self.assertEqual(cycle(), (1, ["failed", "success"]))
+        third = coverage()
+        self.assertEqual(third["BKL01"], second["BKL01"])
+        self.assertEqual(self.sections(institution="BKL01"), saved_sections)
+        self.assertGreater(third["MHC01"], second["MHC01"])
 
     def test_discovery_failure_is_reported(self):
         args = Namespace(institution="MHC01", term=self.term, career="Undergraduate",

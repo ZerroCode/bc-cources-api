@@ -12,6 +12,9 @@ def main():
     parser.add_argument("--institution", required=True)
     parser.add_argument("--term", required=True)
     parser.add_argument("--career", default="Undergraduate")
+    parser.add_argument("--also-refresh", action="append", nargs=3, default=[],
+                        metavar=("INSTITUTION", "TERM", "CAREER"),
+                        help="Refresh this additional selection after the primary one (repeatable)")
     parser.add_argument("--interval-seconds", type=int, default=86400)
     args = parser.parse_args()
     if args.interval_seconds < 1:
@@ -31,6 +34,8 @@ def main():
         "StandardOutPath": str(log_dir / "cuny-schedule-refresh.jsonl"),
         "StandardErrorPath": str(log_dir / "cuny-schedule-refresh.err"),
     }
+    for selection in args.also_refresh:
+        definition["ProgramArguments"].extend(["--also-refresh", *selection])
     if "DATABASE_URL" in os.environ:
         definition["EnvironmentVariables"] = {"DATABASE_URL": os.environ["DATABASE_URL"]}
     plistlib.dump(definition, sys.stdout.buffer)

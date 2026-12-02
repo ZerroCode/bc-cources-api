@@ -20,9 +20,16 @@ Run one refresh from the repository root with the same Python environment and `D
 python -m src.schedule_lookup --refresh --institution MHC01 --term "2026 Fall Term" --career Undergraduate
 ```
 
-Each run discovers the current subjects and uses the same paced importer as `--all-subjects`. Its single-line JSON report includes UTC start and finish times, counts of imported, empty, and failed subjects, and each subject’s result. A discovery failure records a run-level error with zero processed subjects. A partial or failed run exits with status 1. Check the last successful import of each subject through `/v1/coverage`.
+To refresh multiple colleges in one cycle, add `--also-refresh INSTITUTION TERM CAREER` for each additional selection. Each selection can use its own term and career. For example, to refresh Macaulay followed by Brooklyn in one run, use the following command.
 
-Refreshes for the same institution and term share a lock across careers. An overlapping batch reports `skipped_overlap` and exits successfully. SQLite uses a local POSIX file lock beside the database. PostgreSQL uses a transaction-level advisory lock shared by workers connected to the same database. Both release on process exit. A failed subject retains its previous sections and coverage timestamp.
+```sh
+python -m src.schedule_lookup --refresh --institution MHC01 --term "2026 Fall Term" \
+  --also-refresh BKL01 "2026 Fall Term" Undergraduate
+```
+
+The importer processes selections in order. For each selection it discovers the current subjects, runs the paced import, and writes one JSON line with the institution, term, career, UTC start and finish times, subject counts, and individual subject results. A discovery failure records an error with zero processed subjects. The cycle continues after a failure and exits with status 1 if any selection failed or partially failed. Check each subject’s last successful import through `/v1/coverage`.
+
+Refreshes for the same institution and term share a lock across careers. If another refresh holds the lock, the importer reports `skipped_overlap` for that selection and continues. A skip counts as a successful exit if all other selections succeed or skip. SQLite uses a local POSIX file lock beside the database. PostgreSQL uses a transaction-level advisory lock shared by workers connected to the same database. Both release on process exit. A failed subject retains its previous sections and coverage timestamp.
 
 ### Daily refresh on macOS
 
@@ -35,7 +42,9 @@ agent=~/Library/LaunchAgents/local.cuny-schedule.refresh.plist
 launchctl bootstrap "gui/$(id -u)" "$agent"
 ```
 
-Read the latest run with `tail -1 ~/Library/Logs/cuny-schedule-refresh.jsonl`. Startup and interpreter errors go to `~/Library/Logs/cuny-schedule-refresh.err`. To change the institution, term, interval, or database, unload the agent, regenerate the file, and bootstrap it again. To disable future refreshes, unload and remove the agent:
+The generator accepts the same repeatable `--also-refresh` option. For example, append `--also-refresh BKL01 "2026 Fall Term" Undergraduate` to the generator arguments to schedule Brooklyn after Macaulay under the same LaunchAgent.
+
+Read the latest selection report with `tail -1 ~/Library/Logs/cuny-schedule-refresh.jsonl`. For a completed two-selection cycle, use `tail -2` on that log to see both outcomes. Startup and interpreter errors go to `~/Library/Logs/cuny-schedule-refresh.err`. To change the selections, interval, or database, unload the agent, regenerate the file, and bootstrap it again. To disable future refreshes, unload and remove the agent:
 
 ```sh
 launchctl bootout "gui/$(id -u)/local.cuny-schedule.refresh"
