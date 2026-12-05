@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic_core import from_json
 from sqlalchemy import JSON, Column, DateTime, MetaData, String, Table, create_engine, func, select
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -26,7 +27,8 @@ snapshots = Table(
 @lru_cache
 def database():
     path = Path(__file__).resolve().parents[1] / "schedules.sqlite3"
-    engine = create_engine(os.environ.get("DATABASE_URL", f"sqlite:///{path}"))
+    url = os.environ.get("DATABASE_URL", f"sqlite:///{path}")
+    engine = create_engine(url, json_deserializer=from_json)
     metadata.create_all(engine)
     return engine
 
@@ -64,15 +66,18 @@ def read_sections(institution: str | None, term: str | None, subject: str | None
     title_query = q.strip().casefold() if q else ""
     filters = {key: value.strip().casefold() for key, value in (("status", status), ("mode", mode))
                if value is not None}
+    rows = []
     with database().connect() as connection:
-        return [
-            row for snapshot in connection.scalars(query) for row in snapshot
-            if (catalog_number is None or row["catalog_number"] == catalog_number)
-            and (not title_query or title_query in row["title"].casefold())
-            and all(isinstance(row.get(key), str) and row[key].casefold() == value
-                   for key, value in filters.items())
-        ]
-
+        for sections in connection.scalars(query):
+            if catalog_number is not None:
+                sections = [row for row in sections if row["catalog_number"] == catalog_number]
+            if title_query:
+                sections = [row for row in sections if title_query in row["title"].casefold()]
+            for key, value in filters.items():
+                sections = [row for row in sections
+                            if isinstance(row.get(key), str) and row[key].casefold() == value]
+            rows.extend(sections)
+    return rows
 
 
 def read_coverage(institution, term, subject, career):
