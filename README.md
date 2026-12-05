@@ -1,10 +1,18 @@
 # CUNY Course Schedule API
 
-Look up scheduled sections across CUNY colleges by institution, term, and subject. A command-line importer retrieves one college’s subject schedule from Global Class Search, verifies the reported section count, and publishes it to a local database. FastAPI serves the stored results, including closed sections. [CUNY Global Class Search](https://globalsearch.cuny.edu/CFGlobalSearchTool/search.jsp)
+Search imported CUNY class sections by college, term, subject, and enrollment status. Results include course titles, class numbers, and meeting times from [CUNY Global Class Search](https://globalsearch.cuny.edu/CFGlobalSearchTool/search.jsp).
+
+**[Open the live API docs](https://cuny-courses-api.onrender.com/docs)** to try a request in your browser. Check which subjects have been imported and when they were last updated in [live coverage](https://cuny-courses-api.onrender.com/v1/coverage). An empty coverage list means the hosted database has no imported schedules yet.
+
+This request lists the imported Fall 2026 Philosophy sections at Brooklyn College.
+
+```sh
+curl 'https://cuny-courses-api.onrender.com/v1/sections?institution=BKL01&subject=PHIL&term=2026%20Fall%20Term'
+```
 
 ## Quick start
 
-From the repository root, set up Python 3.11 or newer:
+To run the API on your own computer, set up Python 3.11 or newer from the repository root.
 
 ```sh
 python3 -m venv .venv
@@ -19,7 +27,7 @@ python -m src.schedule_lookup --institution BKL01 --term "2026 Fall Term" --subj
 fastapi dev src/main.py
 ```
 
-Browse imported sections at [GET /v1/sections](http://127.0.0.1:8000/v1/sections) or explore the [interactive API docs](http://127.0.0.1:8000/docs).
+With the local server running, open the [local API docs](http://127.0.0.1:8000/docs) or browse [locally imported sections](http://127.0.0.1:8000/v1/sections).
 
 ## Guides
 
